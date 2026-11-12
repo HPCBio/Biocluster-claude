@@ -29,7 +29,7 @@ and there is nothing to run against it. Installing `foldseek` into a venv or con
 is the only way to use that mirror.
 
 There is no ESMFold, OmegaFold, Boltz or Chai module. ESM-2 has been installed by hand
-under `~/models` — see `igb-gpu-ml`.
+under `~/models` on the general-access branch (`igb-gpu-ml`, not part of this build).
 
 ## AlphaFold 3
 

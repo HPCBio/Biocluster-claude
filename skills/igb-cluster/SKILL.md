@@ -1,12 +1,45 @@
 ---
 name: igb-cluster
-description: "Run jobs on the IGB Biocluster 4 (University of Illinois Urbana-Champaign) through a Claude Science SSH compute target. Carries the partition map with its group ACLs and node hardware, the module-stack conventions, the reference-database paths, the measured runtimes, the known failure modes with their diagnostics, and the house rules for what may and may not be run there. Load before submitting any job to the igb target, before estimating a cluster runtime, or when a cluster job has failed and you need the diagnostic."
+description: "Run jobs on the IGB Biocluster 4 (University of Illinois Urbana-Champaign) — HPCBio build: the private hpcbio and hpcbioamd partitions, the biologin-hpcbio login node, Apptainer containers, per-submission user approval, over SSH from Claude Code or a Claude Science compute target. Carries the partition map with its group ACLs and node hardware, the module-stack conventions, the reference-database paths, the measured runtimes, the known failure modes with their diagnostics, and the house rules for what may and may not be run there. Load before submitting any job to the igb target, before estimating a cluster runtime, or when a cluster job has failed and you need the diagnostic."
 ---
 
 # IGB Biocluster 4
 
-The compute target is **`igb`**, login node **`biologin-0.igb.illinois.edu`**
-(`ClusterName=biocluster`, controller `biocluster4-headnode`, **Slurm 25.05.1**).
+The compute target is **`igb`** (`ClusterName=biocluster`, controller
+`biocluster4-headnode`, **Slurm 25.05.1**). Two login nodes reach it:
+
+| Login node | Who | Use it for |
+|---|---|---|
+| **`biologin-hpcbio.igb.illinois.edu`** | HPCBio (`hpcbio_queue`) | **default for this branch** — submitting, staging, launching Nextflow |
+| `biologin-0.igb.illinois.edu` | any IGB account | general login node |
+
+`/home` is shared, so SSH keys and files are identical on both.
+
+## HPCBio branch — read this first
+
+This copy of the skills is the **HPCBio build** (branch `hpcbio-apptainer`). It differs
+from the general-access skills in three ways:
+
+1. **Private partitions.** HPCBio accounts are in `hpcbio_queue` and can submit to
+   **`hpcbio`** and **`hpcbioamd`** as well as `normal`/`gpu`. Prefer the private
+   partitions; see *Partitions* below.
+2. **Containers only.** Tools run from **Apptainer** images (pulled on the login node, or
+   by Nextflow), not from `module load <tool>`. Modules are still used for exactly two
+   things: the `nextflow/*-hpcbio` launcher and the mirrored **reference-database**
+   modules. The skills for module-only tool stacks (`igb-ngs-pipelines`,
+   `igb-single-cell`, `igb-gpu-ml`) are not part of this build.
+3. **Every submission is approved by the user first.** See hard rule 0.
+
+### Reaching the cluster from Claude Code
+
+There is no compute-target API in Claude Code; use plain SSH with the user's key:
+
+    ssh -o BatchMode=yes cjfields@biologin-hpcbio.igb.illinois.edu '<command>'
+
+Read-only probes (`id`, `sinfo`, `squeue`, `sacct`, `scontrol show ...`, `ls`,
+`module avail`) need no approval. Anything that creates a job — `sbatch`, `srun`,
+`salloc`, or `nextflow run` with a Slurm profile — does (rule 0). The server prints a
+post-quantum key-exchange warning on every connection; it is harmless noise.
 
 **This is Biocluster 4, which replaced Biocluster 3 in October 2026.** Everything below
 was re-measured on the new hardware on **2026-10-31**. If you find a claim anywhere that
@@ -35,7 +68,10 @@ Every capability claim in the `igb-*` skills is tagged:
 Treat B as a starting point and C as "it exists, go and find out". If you run something
 at tier C and it works, say so in your reply so the skill can be promoted.
 
-## Order of operations
+## Order of operations (Claude Science compute target)
+
+From Claude Code, skip steps 1–2 and use SSH as above; steps 3–5 still apply, with the
+user's approval before step 5.
 
 1. `compute_details({provider: 'ssh:igb', mode: 'read'})` — the local, per-install copy
    of these facts, plus anything later sessions appended.
@@ -57,7 +93,7 @@ the call will be killed before it returns.
 
 ## Site policy — IGB's rules, not ours
 
-Two of these are enforcement, not etiquette.
+Two of these are enforcement, not etiquette. HPCBio adds a third, rule 0 below.
 
 1. **Never run compute on a login node.** IGB policy; accounts can be locked. Login
    nodes are for submitting, staging data and building environments only.
@@ -78,6 +114,12 @@ Two of these are enforcement, not etiquette.
 These are not preferences. Each one is a failure already paid for, or a boundary the
 user set.
 
+0. **Clear every submission with the user, every time.** Before any `sbatch`, `srun`,
+   `salloc` or `nextflow run` that dispatches to Slurm, show the user the exact command,
+   the partition, and the CPU / memory / time request, and wait for an explicit yes.
+   Approval covers that one submission only — a resubmit, a retry with more memory, or
+   `nextflow run -resume` is a new submission and needs a new yes. Read-only probes are
+   exempt.
 1. **Never build an environment inside a job.** No `pip install`, no `conda create`, no
    `python -m venv`, no `apptainer build` in a batch script — compute nodes have no
    egress, so it cannot work. Build on the login node, then load it in the job. See
@@ -106,12 +148,21 @@ Full table with group ACLs, live node states and the partitions to avoid:
 `references/partitions.md`. Check access with `id` against
 `scontrol show partition | grep AllowGroups`.
 
-| Partition | Hardware | Node mem ceiling | Use it for |
-|---|---|---|---|
-| `normal` | 7 nodes, 128 CPU (EPYC 7543), ~2 TB each | **2,000,000 MB** | everything CPU-only |
-| `gpu` | 3 nodes, 32 CPU, 2x **A40 (47.7 GB, sm_86)** each | **250,000 MB** | anything needing a GPU |
+| Partition | Group | Hardware | Node mem ceiling | Use it for |
+|---|---|---|---|---|
+| **`hpcbioamd`** | `hpcbio_queue` | 1 node (`compute-5-6`), **252 CPU** | **2,000,000 MB** | **default** for HPCBio CPU work |
+| **`hpcbio`** | `hpcbio_queue` | 1 node (`compute-5-1`), 72 CPU, 1x Titan GPU | **2,000,000 MB** | second private queue; overflow, or the Titan |
+| `normal` | `biocluster_queue` | 7 nodes, 128 CPU (EPYC 7543), ~2 TB each | **2,000,000 MB** | shared CPU fallback |
+| `gpu` | `biocluster_queue` | 3 nodes, 32 CPU, 2x **A40 (47.7 GB, sm_86)** each | **250,000 MB** | anything needing an A40 |
 
-**These two are the only general-access partitions** — both gated on the
+**HPCBio's private partitions** were measured on 2026-11-12 from `biologin-hpcbio`:
+`AllowGroups=hpcbio_queue`, `MaxTime=UNLIMITED`, `DefaultTime=NONE`,
+`MaxMemPerNode=UNLIMITED`. Default memory if you do not ask: `DefMemPerCPU=7500` MB on
+`hpcbioamd`, `15800` MB on `hpcbio`. Each is **a single node**, so one large job can
+fill it — check `squeue -p hpcbio,hpcbioamd` before sizing, and leave room for
+colleagues.
+
+**`normal` and `gpu` are the only general-access partitions** — both gated on the
 `biocluster_queue` Unix group. Verified 2026-10-31 (`sinfo`, `scontrol show partition`).
 Configured totals: `normal` 896 CPUs / 7 nodes, `gpu` 96 CPUs / 3 nodes — but **check
 what is actually up**, which on 2026-10-31 was **2 of 7** and **1 of 3** respectively.
@@ -121,8 +172,9 @@ allowed.
 
 | Need | Partition | Why |
 |---|---|---|
-| a GPU | `gpu` | `--gres=gpu:1` |
-| no GPU | `normal` | 2 TB and 128 cores |
+| CPU work, HPCBio | `hpcbioamd` (or `hpcbio`) | private, 2 TB; `hpcbioamd` has 252 cores |
+| CPU work, private queues full | `normal` | shared, 7 x 128 cores |
+| an A40 GPU | `gpu` | `--gres=gpu:1` |
 
 **Queue depth varies enormously — measure it, do not quote a number.** On Biocluster 3
 GPU waits of 22-32 h were recorded; across a full day of Biocluster 4 testing the GPU
@@ -137,10 +189,12 @@ recommend by mistake. **An idle node you cannot submit to is not capacity.**
 
 The test is that `scontrol show partition <name>` returns **empty** for a partition the
 account cannot use, while `sinfo -a` still lists it: **listing is not access.** Only
-ever put `-p normal` or `-p gpu` in a job script. Full detail in
+ever put `-p hpcbioamd`, `-p hpcbio`, `-p normal` or `-p gpu` in a job script, and the
+first two only for an account in `hpcbio_queue` (check `id`). Full detail in
 `references/partitions.md`.
 
-Membership is by Unix group: `biocluster_queue` opens `normal` and `gpu`. There is no
+Membership is by Unix group: `biocluster_queue` opens `normal` and `gpu`;
+`hpcbio_queue` opens `hpcbio` and `hpcbioamd`. There is no
 Slurm `AdminLevel` and only Priority=0 QOS, so no priority-bump route exists and none is
 needed.
 
@@ -196,42 +250,46 @@ mount is `/home/mirror`), and **11 need a subdirectory rather than the module ro
 Both lists, with the working paths, are in the **`igb-reference-data`** skill. Always
 `ls` the variable before passing it to a tool.
 
-## What else is installed, and which skill covers it
+## Which skill covers what
 
-173 modules / 212 versions. Full searchable table:
-`igb-ngs-pipelines/references/module-index.csv`.
+The module stack (173 modules / 212 versions) still exists, but this build runs tools
+from containers; the module index lives in the general-access branch.
 
 | Area | Load this skill |
 |---|---|
-| assembly, alignment/QC, variant calling, RNA-seq, metagenomics, annotation | `igb-ngs-pipelines` |
-| reference databases | `igb-reference-data` |
-| structure prediction and docking | `igb-structure-prediction` |
-| GPU / deep learning frameworks | `igb-gpu-ml` |
-| single-cell, spatial and long-read | `igb-single-cell` |
-| workflow managers and containers | `igb-workflows` |
-| languages and stats (R, Python, Julia, MATLAB) | this skill — just `module load R/<ver>` |
+| Nextflow, Apptainer, pulling and running containers | `igb-workflows` |
+| reference databases (BLAST, taxonomy, UniProt, GTDB, ...) | `igb-reference-data` |
+| AlphaFold (Apptainer image) | `igb-structure-prediction` |
+
+In this build a tool comes from a **container**: a BioContainers / Seqera community
+image pulled with Apptainer, or the image an nf-core module pins. Do not reach for
+`module load <tool>`; if a tool has no usable image, say so rather than falling back to
+a module silently.
 
 For the science itself, load the tool's own skill (`alphafold2`, `boltz`, `scvi-tools`,
 `proteinmpnn`, ...). The `igb-*` skills carry only what is specific to **this cluster**:
 which module, which database, which partition, measured wall-clock, known failures.
 
-## Building an environment
+## Building an environment — containers
 
-**conda now works on Biocluster 4.** This reverses the Biocluster 3 finding:
+In this build the environment **is** an Apptainer image. Pull it on the login node
+(compute nodes have no internet), then run it in the job:
 
-    module load Miniconda3/26.9.4        # puts conda 26.9.4 on PATH
+    # on biologin-hpcbio
+    cd /home/groups/hpcbio/singularity          # HPCBio's shared image cache
+    apptainer pull <name>.sif docker://quay.io/biocontainers/<tool>:<tag>
 
-The pattern that has actually been exercised here, though, is a **venv layered on an IGB
-module**, which keeps the module's CUDA-matched PyTorch and adds only what is missing:
+    # in the job
+    apptainer exec /home/groups/hpcbio/singularity/<name>.sif <tool> ...
 
-    module load PyTorch/2.14.1-IGB-gcc-15.2.0-Python-3.14.0
-    python -m venv --system-site-packages ~/envs/<name>
-    source ~/envs/<name>/bin/activate
-    pip install <packages>               # login node only
+`/usr/bin/apptainer` is **1.5.3** on every node (no module). `$HOME`, the job's working
+directory and `/tmp` are bound automatically; bind anything else explicitly
+(`-B /private_stores/mirror`) — the mirrored databases live there and a module's
+`$EBROOT...` variable is only useful inside the container if its path is bound.
 
-Four foundation models (ESM-2, SAM, DINOv2, Evo 2) were installed this way and run; the
-traps that cost time are written up in **`igb-gpu-ml`**. Build on the login node, load
-in the job, and **never** let a batch script create an environment.
+Prefer images that are already pinned somewhere — an nf-core module's `container`
+line, BioContainers, or `community.wave.seqera.io` — over building your own. Never
+`apptainer build` inside a job.
 
 Two further facts worth not rediscovering: **no Slurm account string is required**
 (`sacctmgr show assoc` returns no rows — do not add `--account`), and **`quota -s`
@@ -247,11 +305,10 @@ table above before submitting** — over it, the job pends forever with
 need rather than padding.
 
     #!/bin/bash
-    #SBATCH -p gpu            # or -p normal for CPU-only work
+    #SBATCH -p hpcbioamd      # or hpcbio; normal / gpu are the shared fallbacks
     #SBATCH -N 1
     #SBATCH -n 8
     #SBATCH --mem=16g
-    #SBATCH --gres=gpu:1
     #SBATCH -t 04:00:00
 
     # Slurm gives each job a node-local /scratch/$SLURM_JOB_ID and sets TMPDIR to it
@@ -261,10 +318,8 @@ need rather than padding.
     : "${TMPDIR:=$PWD/tmp}"; mkdir -p "$TMPDIR"; export TMPDIR
     export MPLCONFIGDIR="$PWD/.mplcache"
 
-    module purge
-    module load <module>/<version>
-
-    <work> 2>&1 | tee -a ./run.log
+    IMG=/home/groups/hpcbio/singularity/<image>.sif   # pulled on the login node
+    apptainer exec "$IMG" <work> 2>&1 | tee -a ./run.log
     ls -lh ./out 2>/dev/null || true
 
 Write job scripts with **LF line endings**. A CRLF script fails in ways that do not name
@@ -304,6 +359,7 @@ usually an **unschedulable memory request**, not a queue wait. Diagnostic:
 
     sacct -u $USER -S <YYYY-MM-DD> -X --format=JobID,JobName,Partition,AllocCPUS,ReqTRES%38,Elapsed,State,Submit,End
     squeue -u $USER
+    squeue -p hpcbio,hpcbioamd -o "%.12i %.10u %.9P %.6C %.8m %.10M %R"   # private queue load
     squeue -p gpu -t PENDING -o "%.12i %.10u %.20S %R"     # before planning GPU work
     seff <jobid>                                            # after it finishes
     scontrol show job <jobid> | grep -E 'Reason|TRES'       # why is it still pending

@@ -1,5 +1,12 @@
 # igb-cluster skills
 
+> **Branch `hpcbio-apptainer` — HPCBio build.** Adds the private `hpcbio` and
+> `hpcbioamd` partitions and the `biologin-hpcbio` login node, runs tools from
+> **Apptainer** containers only, uses the `nextflow/*-hpcbio` modules, and requires the
+> agent to get the user's approval before **every** cluster submission. The module-only
+> skills (`igb-gpu-ml`, `igb-single-cell`, `igb-ngs-pipelines`) are removed here; they
+> remain on `main`.
+
 **New here? Read [ARCHITECTURE.md](ARCHITECTURE.md) first** — what each file is for, how
 the agent picks which one to read, and how much of it has actually been tested on the
 cluster.
@@ -17,19 +24,16 @@ versions pair with which, and which failures are silent.
 > re-measured on the new cluster. If you are reading a fork or a cached copy that
 > mentions `biologin-3`, the `IGB-gcc-8.2.0` toolchain, or `/scratch`, it is out of date.
 
-## The seven skills
+## The four skills (HPCBio build)
 
 | Skill | Load it for |
 |---|---|
-| `igb-cluster` | always — partitions, site policy, module rules, job skeleton, audit commands |
-| `igb-reference-data` | before downloading any reference genome, annotation or database |
-| `igb-structure-prediction` | AlphaFold 2/3, docking, molecular dynamics |
-| `igb-gpu-ml` | anything needing a GPU; PyTorch, and the foundation models installed here |
-| `igb-single-cell` | Cell Ranger, Space Ranger, nanopore and PacBio |
-| `igb-workflows` | Nextflow, Apptainer/Singularity, conda |
-| `igb-ngs-pipelines` | ordinary sequencing work, plus an index of all 173 modules |
+| `igb-cluster` | always — partitions (incl. `hpcbio`/`hpcbioamd`), site policy, approval rule, job skeleton, audit commands |
+| `igb-workflows` | Nextflow (`*-hpcbio` modules) and Apptainer |
+| `igb-reference-data` | before downloading any reference genome, annotation, database or taxdump |
+| `igb-structure-prediction` | AlphaFold 2/3 (Apptainer image), docking, molecular dynamics |
 
-`igb-cluster` is the hub and is always loaded first; the other six assume it. It also
+`igb-cluster` is the hub and is always loaded first; the other three assume it. It also
 ships `kernel.py`, which turns the site rules into callable helpers — **GitHub import
 excludes sidecar files**, so that file is not installed by the steps in
 [INSTALL.md](INSTALL.md) and the skill documents are written to stand alone without it.
@@ -93,5 +97,5 @@ Rebuilt from live measurement on **`biologin-0.igb.illinois.edu`** (Biocluster 4
 Slurm 25.05.1) on **2026-10-31 and 2026-11-01**: `module avail` (173 names, 212
 versions), `scontrol show partition` against an account's Unix groups, all 29 database
 modules opened and their contents listed, a GPU framework probe on an A40, and an
-AlphaFold 3 monomer run. The full module inventory ships inside the repo at
+AlphaFold 3 monomer run. The full module inventory ships on `main` at
 `skills/igb-ngs-pipelines/references/module-index.csv`.

@@ -105,6 +105,17 @@ Pointing a tool at the module root fails for these — it wants a specific child
 | `tailseeker-db` | `$EBROOTTAILSEEKERMINDB/refdb` |
 | `uniprot` | `$EBROOTUNIPROT/{blastdb_v5,db,diamond}` |
 
+**NCBI taxonomy** ships inside the `ncbi-blastdb` snapshot, so names, nodes and the
+BLAST database agree: `$EBROOTNCBIMINBLASTDB/db/taxdump.tar` (uncompressed tar of
+`names.dmp`, `nodes.dmp`, `merged.dmp`, `delnodes.dmp`, ...), plus `taxdb.bt?` and
+`taxonomy4blast.sqlite3` next to the databases in `blastdb_v5/`. Use the taxdump from
+the **same** snapshot as the BLAST database for LCA/lineage work (e.g. TaxonKit) —
+taxids from a newer dump can be missing from an older one. Verified 2026-11-12 for
+`20260622`; `core_nt` there is an alias over `core_nt.00`–`core_nt.99`.
+
+**Inside a container**, mirror paths are only visible if bound
+(`apptainer exec -B /private_stores/mirror ...`); see `igb-workflows`.
+
 `ncbi-blastdb` and `uniprot` each offer three formats — pick `blastdb_v5` for BLAST+,
 `diamond` for DIAMOND, `db` for raw FASTA. Passing the wrong one produces a format
 error, not a missing-file error.

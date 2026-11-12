@@ -18,6 +18,7 @@ Membership is by **Unix group**, checked against the partition's `AllowGroups`. 
 | Unix group | Opens |
 |---|---|
 | `biocluster_queue` | `normal`, `gpu` |
+| `hpcbio_queue` | `hpcbio`, `hpcbioamd` (HPCBio private) |
 
 `biocluster_queue` is the group an ordinary IGB account is in, and those two partitions
 are what it gets. There is no Slurm `AdminLevel` on this cluster and the only QOS is
@@ -30,6 +31,31 @@ are what it gets. There is no Slurm `AdminLevel` on this cluster and the only QO
 which returns **empty** for a partition the account has no claim on, while `sinfo -a`
 still shows it, sometimes with idle nodes. **Listing is not access.** Of the fifteen
 partitions `sinfo -a` reports, an ordinary account can submit to two.
+
+## HPCBio private partitions
+
+Measured **2026-11-12** from `biologin-hpcbio.igb.illinois.edu` (`scontrol show
+partition`, `sinfo -N`) on an account in `hpcbio_queue`.
+
+| | `hpcbioamd` | `hpcbio` |
+|---|---|---|
+| AllowGroups | `hpcbio_queue` | `hpcbio_queue` |
+| Nodes | `compute-5-6` (1) | `compute-5-1` (1) |
+| CPUs | **252** | 72 |
+| RealMemory | 2,000,000 MB (~2 TB) | 2,000,000 MB (~2 TB) |
+| GRES | none | `gpu:titan:1` |
+| DefMemPerCPU (if you do not ask) | 7,500 MB | 15,800 MB |
+| MaxTime / DefaultTime | UNLIMITED / NONE | UNLIMITED / NONE |
+| MaxMemPerNode | UNLIMITED | UNLIMITED |
+| State on 2026-11-12 | UP, mixed | UP, mixed |
+
+**Each is a single node.** A job sized to the whole node blocks every other HPCBio user
+until it ends; size to what the job needs and check the load first:
+
+    squeue -p hpcbio,hpcbioamd -o "%.12i %.10u %.9P %.6C %.8m %.10M %R"
+
+Default choice for CPU work is `hpcbioamd` (most cores). `hpcbio` is the second queue,
+and the only place the Titan GPU is. `normal` remains available as a shared overflow.
 
 ## The two general-access partitions
 
@@ -86,7 +112,8 @@ their hardware to everyone and several of them sit idle advertising GPUs and
 large-memory nodes that look better than anything in `normal` or `gpu`. An idle node you
 cannot submit to is not capacity.
 
-**Only ever put `-p normal` or `-p gpu` in a job script.** If something makes another
+**Only ever put `-p normal` or `-p gpu` in a job script — plus `-p hpcbioamd` /
+`-p hpcbio` for an account in `hpcbio_queue`.** If something makes another
 partition look necessary, that is a sign the job needs resizing or a conversation with
 IGB — not a different `-p`.
 
@@ -101,8 +128,9 @@ regardless, and do not infer access from a partition appearing idle.
 
 | Need | Partition | Flags |
 |---|---|---|
-| a GPU | `gpu` | `--gres=gpu:1`, `--mem` <= 250000 |
-| CPU-only, any size | `normal` | `--mem` <= 2000000 |
+| CPU-only, HPCBio | `hpcbioamd` (or `hpcbio`) | `--mem` <= 2000000, `-n` <= 252 (72 on `hpcbio`) |
+| CPU-only, private queues busy | `normal` | `--mem` <= 2000000 |
+| an A40 GPU | `gpu` | `--gres=gpu:1`, `--mem` <= 250000 |
 
 Never request a whole GPU node — `--gres=gpu:1`. Three GPU nodes serve the institute.
 

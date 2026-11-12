@@ -1,123 +1,135 @@
 ---
 name: igb-workflows
-description: "Workflow managers and containers on IGB Biocluster 4 — Nextflow (the only workflow manager left after the migration), Apptainer/Singularity, conda, and the site rules that govern them. Records that Nextflow already submits to Slurm site-wide, the mandatory NXF_HOME setting, IGB's concurrency limit, and that snakemake, cromwell and toil are gone. Load before running any multi-step pipeline or container here."
+description: "Nextflow and Apptainer on IGB Biocluster 4, HPCBio build — the nextflow/*-hpcbio modules and their CephFS hang workaround, the shared HPCBio image cache, running nf-core pipelines on the private hpcbio/hpcbioamd partitions with a Slurm + Apptainer profile, pulling and running containers on a cluster whose compute nodes have no internet, and the per-submission approval rule. Records that snakemake, cromwell and toil are gone. Load before running any multi-step pipeline or container here."
 ---
 
-# Workflows and containers on Biocluster 4
+# Workflows and containers on Biocluster 4 (HPCBio)
 
-Load `igb-cluster` first for partitions, ceilings and submission rules.
+Load `igb-cluster` first for partitions, ceilings, submission rules — and **hard rule
+0: every `nextflow run` that dispatches to Slurm is a submission, and needs the user's
+explicit yes first**, including `-resume` re-runs.
 
-## What survived the migration
+## What is available
 
 | Tool | Status |
 |---|---|
-| `nextflow` | **present** — 22.09.7-edge, 24.04.6, 25.10.2 |
-| Apptainer / Singularity | **present**, no module needed |
-| `Miniconda3` | **present** — 26.7.1, 26.9.4 |
-| `snakemake` | **gone** |
-| `cromwell` | **gone** |
-| `toil` | **gone** |
-| `clusterflow` | **gone** |
+| `nextflow` | **present** — HPCBio builds `26.04.3-hpcbio` (default), `25.10.6-hpcbio`; general builds 25.10.2, 24.04.6, 22.09.7-edge |
+| Apptainer / Singularity | **present**, `/usr/bin/apptainer` 1.5.3, no module needed |
+| `snakemake`, `cromwell`, `toil`, `clusterflow` | **gone** |
 
 **Nextflow is the only workflow manager on Biocluster 4.** If a user arrives with a
-Snakemake workflow, do not improvise a module for it — the honest options are to install
-snakemake into a personal venv on the login node, or to run the steps as plain Slurm
-jobs. Say which you are doing and why.
+Snakemake workflow, say so plainly; the realistic routes are porting it to Nextflow or
+running the steps as plain Slurm jobs with containers.
 
-## Nextflow
-
-Pick the version deliberately — each is pinned to a different Java:
-
-| Module | Java |
-|---|---|
-| `nextflow/25.10.2-Java-25.0.1` | 25.0.1 |
-| `nextflow/24.04.6-Java-21.0.8` | 21.0.8 |
-| `nextflow/22.09.7-edge-Java-17.0.6` | 17.0.6 |
-
-The module loads its Java for you. Do not load a second `Java` module alongside it.
-
-### Two things that are not optional
-
-**1. `NXF_HOME` must be set.** The module says so itself on load. Without it Nextflow
-writes into a default location that may not be writable, and the failure is obscure.
-
-    export NXF_HOME="$PWD/.nextflow"
-
-**2. Nextflow already submits to Slurm.** This is configured site-wide at IGB — a
-pipeline launched from the login node dispatches its tasks as Slurm jobs
-(`executor > SLURM (n)`). **Do not wrap a Nextflow run in `sbatch` and do not set
-`executor = 'local'`.** Wrapping it means your allocation sits idle while Nextflow
-submits more jobs from inside it, double-booking the cluster.
-
-Launch it from the login node. This is the one documented exception to "never run
-anything on a login node" — the Nextflow process itself is a lightweight scheduler, not
-compute. Keep it in a `tmux`/`screen` session so it survives a disconnect.
-
-**IGB asks for at most 3 concurrent Nextflow pipelines per user.** Respect it, and tell
-the user if their plan would exceed it.
-
-### No internet on compute nodes
-
-`nextflow run nextflow-io/hello` fails on a compute node with
-`curl: (7) Failed to connect to www.nextflow.io port 443`. Anything that pulls a
-pipeline, a container or a reference at runtime must be fetched **on the login node
-first**:
-
-    nextflow pull <pipeline>          # login node
-    export NXF_SINGULARITY_CACHEDIR="$HOME/.nxf_singularity"
-
-Pre-pulling container images into `NXF_SINGULARITY_CACHEDIR` is the usual fix for an
-nf-core pipeline that dies partway through on a compute node.
+## Nextflow — use the HPCBio module
 
     module purge
-    module load nextflow/25.10.2-Java-25.0.1
-    export NXF_HOME="$PWD/.nextflow"
-    export NXF_SINGULARITY_CACHEDIR="$HOME/.nxf_singularity"
-    nextflow run <pipeline> -profile singularity --outdir ./out 2>&1 | tee -a run.log
+    module load nextflow/26.04.3-Java-25.0.1-hpcbio
 
-Tier B: the module, the Slurm executor and the `NXF_HOME` requirement are verified; no
-full nf-core pipeline has been run end to end on Biocluster 4 through these skills.
+Measured 2026-11-12 (`module show`). The HPCBio modules differ from the general ones:
 
-## Apptainer / Singularity
+| Setting | Value | Consequence |
+|---|---|---|
+| `PATH` | `/home/groups/hpcbio/apps/nextflow` first | `nextflow` is a **wrapper** (below), not the launcher |
+| `NF_REAL_BIN` | `.../nextflow-26.04.3/nextflow` | the real launcher the wrapper execs |
+| `NXF_HOME` | `.../nextflow-26.04.3/.nextflow` | plugins/framework are shared and pre-fetched; **do not override it** with `$PWD/.nextflow` as the general skill suggests |
+| `NXF_APPTAINER_CACHEDIR` | `/home/groups/hpcbio/singularity` | shared, group-writable (`hpcbio`) image cache, ~790 images already |
+| `NXF_VER` | `26.04.3` | pinned |
 
-**No module needed.** `/usr/bin/apptainer` is **1.5.3** on every node, with a
-`singularity` alias. Any skill that tells you to `module load singularity` is carrying
-Biocluster 3 material.
+Pick `25.10.6-hpcbio` only for a pipeline that pins `nextflowVersion` below 26.
 
-    apptainer exec --nv image.sif <command>     # --nv for GPU
+### The wrapper and the CephFS hang
 
-Pull images **on the login node**:
+`/home` is CephFS. Nextflow can hang indefinitely polling a task's `.exitcode` /
+`.command.trace` on CephFS (nextflow-io/nextflow#2695). For `nextflow run` the HPCBio
+wrapper starts `nf-unstick.sh` detached, which periodically stats the files the
+Nextflow JVM has open; it logs to `nf-unstick.log` in the launch directory. Leave it
+on. `NF_UNSTICK=0` disables it for one invocation if it ever misbehaves.
 
-    apptainer pull docker://<registry>/<image>:<tag>
+### Launch from the login node, never inside sbatch
 
-Building a container inside a job cannot work — no internet, and `--fakeroot` is not
-something to assume. Pull once, reuse.
+Run the Nextflow head process on `biologin-hpcbio` in `tmux`/`screen`. It is a
+lightweight scheduler, not compute — the documented exception to "no work on login
+nodes". **Do not wrap `nextflow run` in `sbatch`**: the allocation would sit idle while
+Nextflow submits more jobs from inside it. IGB asks for **at most 3 concurrent Nextflow
+pipelines per user**.
 
-Two measured gotchas, both in `igb-gpu-ml` in full:
+The general skill records that Nextflow "already submits to Slurm site-wide". Do not
+rely on that here: **set the executor and queue in a profile** so the partition is
+explicit and reviewable:
 
-- Triton inside a container cannot find `libcuda.so` — pass
-  `--env TRITON_LIBCUDA_PATH=/.singularity.d/libs`.
-- An NGC PyTorch image is a practical way to get a Python that is **not** 3.14 when a
-  package has no 3.14 wheel; you can build a host-side venv with the container's
-  interpreter.
+```groovy
+// conf/biocluster.config  (or a -c file)
+apptainer {
+    enabled    = true
+    autoMounts = true
+    cacheDir   = System.getenv('NXF_APPTAINER_CACHEDIR') ?: "${System.getenv('HOME')}/.apptainer/cache/nextflow"
+}
+executor {
+    name            = 'slurm'
+    queueSize       = 50
+    submitRateLimit = '10 sec'
+}
+process {
+    executor = 'slurm'
+    queue    = 'hpcbioamd'          // or 'hpcbio'; 'normal' as shared fallback
+    resourceLimits = [ cpus: 64, memory: 1500.GB, time: 7.d ]
+}
+```
 
-## conda
+Both private partitions are **single nodes**, so `resourceLimits` doubles as a courtesy
+cap; `queueSize` bounds how much of the node one pipeline can take.
 
-**conda works on Biocluster 4.** This reverses the Biocluster 3 finding that it was
-unusable:
+A typical launch, after the user has approved it:
 
-    module load Miniconda3/26.9.4        # puts conda 26.9.4 on PATH
+    tmux new -s <run>
+    module purge
+    module load nextflow/26.04.3-Java-25.0.1-hpcbio
+    cd /path/to/project
+    nextflow run <pipeline> -profile biocluster -params-file params.yml \
+        --outdir results -resume 2>&1 | tee -a run.log
 
-Create environments **on the login node only** — `conda create` and `conda install` need
-internet. Then activate in the job.
+Tier B: module contents, wrapper and image cache verified on 2026-11-12; no end-to-end
+run through this profile yet.
 
-That said, the pattern with measured results behind it here is a **venv layered on an
-IGB module** (`python -m venv --system-site-packages`), which inherits the module's
-CUDA-matched builds instead of resolving a parallel stack. Prefer it for anything
-GPU-adjacent; reach for conda when a package only exists on conda-forge/bioconda.
+### No internet on compute nodes — images come from the head job
+
+Nextflow pulls each container image **in the head process** (on the login node, which
+has egress) before it submits the first task that needs it, and caches it in
+`NXF_APPTAINER_CACHEDIR`. With the HPCBio module that cache is shared, so an image any
+group member has used is already there. What still fails on a compute node is anything
+a *task* downloads at runtime (a reference, a model, a pip package) — stage those on
+the login node and pass them in as inputs.
+
+`nextflow inspect <pipeline> -profile biocluster` lists the container images a run will
+use, without submitting anything.
+
+## Apptainer directly
+
+    apptainer exec <image>.sif <command>
+    apptainer exec --nv <image>.sif <command>        # GPU (gpu partition, or the Titan on hpcbio)
+
+Pull **on the login node** into the shared cache:
+
+    cd /home/groups/hpcbio/singularity
+    apptainer pull <name>.sif docker://<registry>/<image>:<tag>
+
+Binds: `apptainer.conf` has `mount home` and `mount tmp` on, so your `$HOME`, the
+current directory and `/tmp` are visible. Other paths — `/home/groups/...` when it is
+not the current directory, and the **reference mirrors** — must be bound:
+
+    apptainer exec -B /private_stores/mirror <image>.sif \
+        blastn -db "$EBROOTNCBIMINBLASTDB/blastdb_v5/core_nt" ...
+
+(`/home/mirror` is a symlink to `/private_stores/mirror`; bind the real path.) With
+`apptainer.autoMounts = true` Nextflow binds the real paths of `path` inputs for you,
+including mirror directories.
+
+Building an image inside a job cannot work — no internet, and `--fakeroot` is not
+something to assume. Pull once, reuse. Prefer images already pinned elsewhere: an
+nf-core module's `container` line, BioContainers, or `community.wave.seqera.io`.
 
 ## The rule that underlies all of this
 
-Build environments and fetch artefacts on the **login node**. Run them on **compute
-nodes**. Never create an environment inside a batch script — compute nodes have no
-egress, so it cannot work, and the error you get will not say that.
+Fetch images and data on the **login node**; run them on **compute nodes**; ask the
+user before anything is submitted.

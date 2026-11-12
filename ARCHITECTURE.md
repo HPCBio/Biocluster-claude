@@ -1,5 +1,10 @@
 # How this repository is put together
 
+> **Branch `hpcbio-apptainer`:** four skills, not seven. `igb-gpu-ml`,
+> `igb-single-cell` and `igb-ngs-pipelines` (and `recipes/gpu_pytorch.sh`) are removed
+> because they describe module-loaded tool stacks; this build runs tools from Apptainer
+> images. The layout below describes `main`.
+
 Read this before the skills themselves. It explains what each file is for, how the
 agent decides which one to read, and — most importantly — how much of it has actually
 been tested.

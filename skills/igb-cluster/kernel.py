@@ -55,6 +55,36 @@ IGB_PARTITIONS = {
         "opened_by": "biocluster_queue",
         "max_time": "infinite (no wall-time limit)",
     },
+    # HPCBio private partitions - measured 2026-11-12 from biologin-hpcbio.
+    # Single nodes each: size jobs to need, not to the node.
+    "hpcbioamd": {
+        "nodes": ["compute-5-6"],
+        "cpus_per_node": 252,
+        "gpu_type": None,
+        "gpus_per_node": 0,
+        "gpu_mem_gb": None,
+        "compute_capability": None,
+        "mem_ceiling_mb": 2000000,
+        "total_cpus": 252,
+        "total_nodes": 1,
+        "nodes_up_last_seen": 1,
+        "opened_by": "hpcbio_queue",
+        "max_time": "infinite (no wall-time limit)",
+    },
+    "hpcbio": {
+        "nodes": ["compute-5-1"],
+        "cpus_per_node": 72,
+        "gpu_type": "Titan",
+        "gpus_per_node": 1,
+        "gpu_mem_gb": None,              # not measured
+        "compute_capability": None,      # not measured
+        "mem_ceiling_mb": 2000000,
+        "total_cpus": 72,
+        "total_nodes": 1,
+        "nodes_up_last_seen": 1,
+        "opened_by": "hpcbio_queue",
+        "max_time": "infinite (no wall-time limit)",
+    },
 }
 
 IGB_SITE_POLICY = [
@@ -189,7 +219,7 @@ def igb_partitions(group_names=None):
     return {k: v for k, v in IGB_PARTITIONS.items() if v["opened_by"] in groups}
 
 
-def igb_sbatch_preamble(partition="normal", cpus=8, mem_gb=16, gpus=0,
+def igb_sbatch_preamble(partition="hpcbioamd", cpus=8, mem_gb=16, gpus=0,
                         time_min=None, nodes=1):
     """Emit #SBATCH directives with --mem clamped to the node ceiling.
 
@@ -239,15 +269,19 @@ def igb_sbatch_preamble(partition="normal", cpus=8, mem_gb=16, gpus=0,
     return "\n".join(lines)
 
 
-def igb_choose_partition(needs_gpu=False, mem_gb=16):
-    """Pick a partition from the two constraints that actually bind here.
+def igb_choose_partition(needs_gpu=False, mem_gb=16, hpcbio=True):
+    """Pick a partition from the constraints that actually bind here.
 
-    Only two partitions are open to general users, so the choice is just GPU or not.
+    HPCBio accounts (hpcbio_queue) default to the private hpcbioamd node for CPU work;
+    general accounts get normal. GPU work goes to the A40s on gpu.
     Queue depth is deliberately not asserted: Biocluster 3 showed 22-32 h GPU waits,
     while Biocluster 4 has started GPU jobs in under 20 s. Measure it with
     `squeue -p gpu -t PENDING` rather than quoting a number.
     """
     if not needs_gpu:
+        if hpcbio:
+            return ("hpcbioamd", "1 node x 252 cores x ~2 TB, private (hpcbio_queue); "
+                                 "check `squeue -p hpcbio,hpcbioamd` first")
         return ("normal", "7 nodes x 128 cores x ~2 TB, no GPU")
     return ("gpu", "2x A40 (47.7 GB, sm_86) per node, 250 GB node ceiling; "
                    "check `squeue -p gpu -t PENDING` before promising a turnaround")
