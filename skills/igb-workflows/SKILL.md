@@ -89,8 +89,11 @@ A typical launch, after the user has approved it:
     nextflow run <pipeline> -profile biocluster -params-file params.yml \
         --outdir results -resume 2>&1 | tee -a run.log
 
-Tier B: module contents, wrapper and image cache verified on 2026-11-12; no end-to-end
-run through this profile yet.
+**Tier A** (2026-11-12): an nf-core-template pipeline (`blast-profiler`, test profile)
+ran end to end with this profile from `biologin-hpcbio` — 21 tasks on `hpcbioamd`, all
+in Apptainer via the shared cache, `-qs 12`, `process.scratch = '/scratch'` (writable on
+`compute-5-6`), 5 m 32 s wall clock including image pulls. `nf-unstick.log` showed the
+helper attaching to the Nextflow JVM.
 
 ### No internet on compute nodes — images come from the head job
 
