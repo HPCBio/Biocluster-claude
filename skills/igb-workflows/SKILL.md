@@ -46,6 +46,26 @@ wrapper starts `nf-unstick.sh` detached, which periodically stats the files the
 Nextflow JVM has open; it logs to `nf-unstick.log` in the launch directory. Leave it
 on. `NF_UNSTICK=0` disables it for one invocation if it ever misbehaves.
 
+The wrapper helps but does not catch everything: hangs still show up intermittently,
+and in rare cases files other than `.exitcode` / `.command.trace` get stuck the same
+way. **While a run is in flight, watch for lingering tasks** — a SLURM job that has
+ended while Nextflow still counts the task as running:
+
+    GRACE=10 scripts/nf-linger-check.sh <launch_dir> [tmux_session]
+    # from a workstation:
+    ssh biologin-hpcbio 'bash -s -- <launch_dir> <session>' < scripts/nf-linger-check.sh
+
+It matches `[SLURM] submitted process … jobId` against `Task completed > TaskHandler[jobId:`
+in `.nextflow.log`, asks `sacct` when each pending job ended, and for anything past the
+grace period lists the work dir's `.exitcode`, `.command.trace`, `.command.err` and
+`.command.out` (timestamps and exit code). It also reports the last `nf-unstick.log`
+line and, if given, whether the tmux session is alive. Exit 1 means something is
+lingering. Run it every ~5 min in a loop; it is read-only.
+
+When it flags a task: check the listed files and `nf-unstick.log`, then **report to the
+user** — do not `scancel`, `touch` files, or restart with `-resume` on your own; a restart
+is a new submission (hard rule 0).
+
 ### Launch from the login node, never inside sbatch
 
 Run the Nextflow head process on `biologin-hpcbio` in `tmux`/`screen`. It is a
