@@ -25,6 +25,7 @@ which cluster generation is behind the target.
 | 8 | **[BC4]** `pip install` or a download fails inside a job | Compute nodes have **no internet**. Confirmed on Biocluster 4: a `pooch` dataset fetch failed inside a job and succeeded on `biologin-0`. Stage on the login node, load in the job |
 | 9 | matplotlib warns or fails on a read-only home | `export MPLCONFIGDIR="$PWD/.mplcache"` |
 | 10 | Looking for a pre-built conda env, or told conda does not work here | **[BC4]** That was a Biocluster 3 finding and is now false. `module load Miniconda3/26.9.4` puts `conda` on `PATH`. The pattern actually exercised here is still a venv layered on an IGB module |
+| 10b | **[BC4]** A job dies at once with exit code 127 and `/usr/bin/time: No such file or directory` | **GNU `time` is not installed** on the login node or on `compute-5-6` (`hpcbioamd`): job 36494, 2026-12-02, and `rpm -q time` reports it missing. `/usr/bin/time -v` therefore can't measure peak RSS. Use `/usr/bin/python3`, which is present, as a `wait4` wrapper: run the command with `subprocess.run`, then read `resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss` (KiB on Linux). The bash builtin `time` gives wall time only. `sacct` `MaxRSS` covers the whole job step, not each command |
 
 ## GPU and deep learning
 
